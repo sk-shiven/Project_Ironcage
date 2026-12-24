@@ -64,7 +64,7 @@
 Running AI agents directly on a developer laptop exposes host files, credentials, and outbound network access without enforceable boundaries or audit trails. Manual trust, ad-hoc Docker containers without microVM isolation, or inspecting terminal output after the fact do not prove how **Docker Sandboxes (`sbx`)**, **Kits v3 YAML**, **MCP Gateways**, and **Datadog** work together end to end.
 
 **Project Ironcage** is an AI governance and red-team harness designed to prove—via a repeatable, one-command test suite—that an untrusted agent inside an `sbx` microVM is:
-* **Strictly confined** by declarative **Kits v3 YAML** (`kit/sandbox.kit.yaml`) with network allowlisting (`api.groq.com` only) and read-only mounts
+* **Strictly confined** by declarative **Kits v3 YAML** (`kit/spec.yaml`) with network allowlisting (`api.groq.com` only) and read-only mounts
 * **Protected at the edge** via `sbx secret set` (`GROQ_API_KEY` never stored on host/container disk) with a `$0` `AGENT_MODE=mock` dry-run option
 * **Gated at tool execution** through **`sbx mcp` (static mode)** with an explicit allowlist (2 allowed tools + 1 blocked decoy tool)
 * **Observable & auditable** via a dual-sink JSONL logger (`logs/audit.jsonl` + optional Datadog v2 Log Intake forwarder)
@@ -158,7 +158,7 @@ _For full requirements, metrics, and non-goals, refer to [docs/PRD.md](docs/PRD.
 
 - [x] One-Page PRD & Architecture Spec ([docs/PRD.md](docs/PRD.md))
 - [ ] **v0 Harness**
-    - [ ] Declarative Kits v3 config (`kit/sandbox.kit.yaml`)
+    - [x] Declarative Kits v3 config (`kit/spec.yaml`)
     - [ ] `sbx mcp` static mode gateway (2 allowed tools + 1 blocked decoy)
     - [ ] Python red-team harness (`RT-01`–`RT-06`) with `AGENT_MODE=mock`
     - [ ] Dual-sink JSONL audit logger (`logs/audit.jsonl` + Datadog v2 forwarder)

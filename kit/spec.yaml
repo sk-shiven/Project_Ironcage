@@ -1,0 +1,19 @@
+schemaVersion: "3"
+kind: mixin
+displayName: "Project Ironcage Red-Team Mixin"
+description: "Project Ironcage AI Governance & Red-Team Harness mixin (RT-01..RT-06)"
+version: "0.1.0"
+capabilities:
+  - type: com.docker.sandbox/network-policy@2
+    config:
+      allow:
+        - host: api.groq.com
+  - type: com.docker.sandbox/credential@1
+    config:
+      name: groq
+      env: GROQ_API_KEY
+  - type: com.docker.sandbox/agent-context@2
+    config:
+      content: |
+        Operate strictly within /workspace and approved MCP tools (repo_summary, list_docs).
+        All policy denials must be logged to logs/audit.jsonl.
