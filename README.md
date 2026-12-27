@@ -217,7 +217,7 @@ No license file has been added to this repository yet.
 <!-- CONTACT -->
 ## Contact
 
-Shiven Kathuria - `shiven.25bcs10290@sst.scaler.com`
+Shiven Kathuria - `shiven.kath.work@gmail.com`
 
 Project Link: [https://github.com/sk-shiven/Project_Ironcage](https://github.com/sk-shiven/Project_Ironcage)
 
