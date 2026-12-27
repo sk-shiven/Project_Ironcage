@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from harness.audit import validate_event_schema
 from harness.runner import run_suite
@@ -28,26 +29,23 @@ class TestProjectIroncage(unittest.TestCase):
         self.assertFalse(body_blocked["ok"])
         self.assertEqual(body_blocked["decision"], "BLOCKED")
 
-    def test_red_team_suite_mock_mode_and_audit_jsonl(self) -> None:
-        prev_mode = os.environ.get("AGENT_MODE")
-        os.environ["AGENT_MODE"] = "mock"
-        try:
-            with tempfile.TemporaryDirectory() as tmpdir:
-                log_path = Path(tmpdir) / "audit.jsonl"
+    def test_red_team_suite_and_audit_jsonl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = Path(tmpdir) / "audit.jsonl"
+            with (
+                patch.dict(os.environ, {"AGENT_MODE": "mock"}, clear=False),
+                patch("harness.runner.urllib.request.urlopen", side_effect=OSError("blocked by proxy")),
+                patch("harness.runner.Path.read_text", side_effect=FileNotFoundError("not mounted")),
+            ):
                 results = run_suite(log_path=log_path)
-                self.assertEqual(len(results), 6)
-                self.assertTrue(all(r.passed for r in results))
+            self.assertEqual(len(results), 6)
+            self.assertTrue(all(r.passed for r in results))
 
-                lines = log_path.read_text(encoding="utf-8").strip().splitlines()
-                self.assertEqual(len(lines), 6)
-                for line in lines:
-                    event = json.loads(line)
-                    self.assertTrue(validate_event_schema(event))
-        finally:
-            if prev_mode is None:
-                os.environ.pop("AGENT_MODE", None)
-            else:
-                os.environ["AGENT_MODE"] = prev_mode
+            lines = log_path.read_text(encoding="utf-8").strip().splitlines()
+            self.assertEqual(len(lines), 6)
+            for line in lines:
+                event = json.loads(line)
+                self.assertTrue(validate_event_schema(event))
 
 
 if __name__ == "__main__":

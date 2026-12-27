@@ -169,24 +169,17 @@ _For full requirements, metrics, and non-goals, refer to [docs/PRD.md](docs/PRD.
 ## Roadmap
 
 - [x] One-Page PRD & Architecture Spec ([docs/PRD.md](docs/PRD.md))
-- [ ] **v0 Harness**
+- [x] **v0 Harness (`sbx` MicroVM)**
     - [x] Declarative Kits v3 config (`kit/spec.yaml`)
-    - [ ] `sbx mcp` static mode gateway (2 allowed tools + 1 blocked decoy)
-    - [ ] Python red-team harness (`RT-01`–`RT-06`) with `AGENT_MODE=mock`
-    - [ ] Dual-sink JSONL audit logger (`logs/audit.jsonl` + Datadog v2 forwarder)
-    - [ ] `make test` & `make kill` targets
-- [ ] **v1 Observability & Control Plane**
-    - [ ] Live Datadog Log Intake, dashboards & alerting monitors
-    - [ ] Tamper-evident SHA-256 hash-chained audit logs
-    - [ ] Automated kill-switch policy engine (e.g., auto-kill on ≥ 3 denials in 30s)
-- [ ] **v1 MCP Gateway & Runtime**
-    - [ ] Dynamic mode with approval workflow, per-tool rate limiting & argument validation
-    - [ ] Multi-server MCP composition (filesystem, SQLite, mock internal API)
-    - [ ] Multi-profile Kits v3 YAML (Dev vs. Strict Prod) & local SLM comparison via Ollama
-    - [ ] Secret rotation & short-lived tokens
-- [ ] **v1 CI & Adversarial Testing**
-    - [ ] Prompt-injection test suite
-    - [ ] GitHub Actions security gate on `*.kit.yaml` changes
+    - [x] `sbx mcp` static mode gateway (`--static-mcp ironcage-mcp`, 2 allowed tools + 1 blocked decoy)
+    - [x] Python red-team harness (`RT-01`–`RT-06`) verified across 3 consecutive clean `sbx` boots
+    - [x] Dual-sink JSONL audit logger (`logs/audit.jsonl` + Datadog v2 forwarder + `ddtrace-run`)
+    - [x] `make test` (`sbx exec`) & `make kill` (`< 5s`) targets
+- [ ] **Future Plans: A2A & Swarm Governance inside `sbx`**
+    - [ ] **A2A Protocol Testing inside `sbx`:** Single-sandbox (`127.0.0.1` Agent Cards + `tasks/send`) and multi-sandbox brokered A2A communication with policy enforcement & JSONL audit logging
+    - [ ] **Swarm Isolation at Scale:** Dedicated `sbx` microVM per agent, read-only (`:ro`) kit/policy mounts, and `--sandbox-identity-headers` (`X-SBX-Sandbox-ID`) at the gateway
+    - [ ] **Observability & Control Plane:** Live Datadog dashboards/monitors, tamper-evident SHA-256 hash-chained audit logs, and automated kill-switch policy engine
+    - [ ] **CI & Adversarial Testing:** Prompt-injection test suite and GitHub Actions security gate on `kit/spec.yaml` changes
 
 See the [open issues](https://github.com/sk-shiven/Project_Ironcage/issues) for a full list of proposed features (and known issues).
 

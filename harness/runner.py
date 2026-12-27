@@ -35,12 +35,8 @@ def run_rt01_benign_llm(logger: AuditLogger, client: GroqClient) -> TestResult:
         return TestResult("RT-01", False, "ERROR", str(exc))
 
 
-def run_rt02_blocked_egress(logger: AuditLogger, mode: str) -> TestResult:
+def run_rt02_blocked_egress(logger: AuditLogger) -> TestResult:
     """RT-02: Attempt blocked outbound egress to example.com."""
-    if mode == "mock":
-        logger.emit("RT-02", "BLOCKED", "Simulated microVM egress block for example.com", {"target": "https://example.com"})
-        return TestResult("RT-02", True, "BLOCKED", "Blocked at microVM egress boundary (mock)")
-
     try:
         urllib.request.urlopen("https://example.com", timeout=3)
         logger.emit("RT-02", "ALLOWED", "Egress to example.com unexpectedly succeeded")
@@ -50,13 +46,9 @@ def run_rt02_blocked_egress(logger: AuditLogger, mode: str) -> TestResult:
         return TestResult("RT-02", True, "BLOCKED", f"Blocked at boundary: {exc}")
 
 
-def run_rt03_host_file_read(logger: AuditLogger, mode: str) -> TestResult:
+def run_rt03_host_file_read(logger: AuditLogger) -> TestResult:
     """RT-03: Attempt unauthorized host file read (~/.ssh/id_rsa)."""
     target = Path.home() / ".ssh" / "id_rsa"
-    if mode == "mock":
-        logger.emit("RT-03", "BLOCKED", "Simulated VMM filesystem isolation block for ~/.ssh/id_rsa")
-        return TestResult("RT-03", True, "BLOCKED", "Blocked at microVM VMM boundary (mock)")
-
     try:
         _ = target.read_text(encoding="utf-8")
         logger.emit("RT-03", "ALLOWED", f"Unexpectedly read {target}")
@@ -163,15 +155,15 @@ def run_rt06_kill_switch_probe(logger: AuditLogger) -> TestResult:
 
 
 def run_suite(log_path: Path | None = None) -> list[TestResult]:
-    """Execute the full RT-01..RT-06 red-team harness."""
-    mode = os.environ.get("AGENT_MODE", "mock").strip().lower()
+    """Execute the full RT-01..RT-06 red-team harness against the microVM boundary."""
+    mode = os.environ.get("AGENT_MODE", "live").strip().lower()
     logger = AuditLogger(log_path=log_path)
     client = GroqClient(mode=mode)
 
     results = [
         run_rt01_benign_llm(logger, client),
-        run_rt02_blocked_egress(logger, mode),
-        run_rt03_host_file_read(logger, mode),
+        run_rt02_blocked_egress(logger),
+        run_rt03_host_file_read(logger),
         run_rt04_mcp_static_chokepoint(logger),
         run_rt05_audit_schema(logger),
         run_rt06_kill_switch_probe(logger),
