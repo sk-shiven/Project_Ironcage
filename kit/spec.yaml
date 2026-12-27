@@ -6,12 +6,17 @@ version: "0.1.0"
 capabilities:
   - type: com.docker.sandbox/network-policy@2
     config:
-      allow:
-        - host: api.groq.com
+      runtime:
+        allow:
+          - hosts:
+              - api.groq.com
   - type: com.docker.sandbox/credential@1
     config:
-      name: groq
-      env: GROQ_API_KEY
+      service: groq
+      phase: runtime
+      apiKey:
+        name: GROQ_API_KEY
+        proxyManaged: true
   - type: com.docker.sandbox/agent-context@2
     config:
       content: |

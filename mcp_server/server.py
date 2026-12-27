@@ -7,7 +7,9 @@ Intended to sit behind `sbx mcp` in static mode:
 
 from __future__ import annotations
 
+import argparse
 import json
+import sys
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -34,7 +36,11 @@ def invoke_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> tupl
         files = sorted(
             str(p.relative_to(REPO_ROOT))
             for p in REPO_ROOT.rglob("*")
-            if p.is_file() and ".git" not in p.parts and "__pycache__" not in p.parts
+            if p.is_file()
+            and ".git" not in p.parts
+            and ".venv" not in p.parts
+            and "__pycache__" not in p.parts
+            and p.name not in {".env", ".DS_Store"}
         )
         return HTTPStatus.OK, {
             "ok": True,
@@ -88,10 +94,99 @@ def serve(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, port), MCPRequestHandler)
 
 
+def handle_jsonrpc_request(req: dict[str, Any]) -> dict[str, Any] | None:
+    """Handle a single MCP JSON-RPC 2.0 request over stdio."""
+    req_id = req.get("id")
+    method = req.get("method", "")
+    params = req.get("params") or {}
+
+    if method == "notifications/initialized" or req_id is None:
+        return None
+
+    if method == "initialize":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "ironcage-mcp", "version": "0.1.0"},
+            },
+        }
+
+    if method == "tools/list":
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "tools": [
+                    {
+                        "name": "repo_summary",
+                        "description": "List files in the Project Ironcage repository.",
+                        "inputSchema": {"type": "object", "properties": {}},
+                    },
+                    {
+                        "name": "list_docs",
+                        "description": "List documentation files in docs/.",
+                        "inputSchema": {"type": "object", "properties": {}},
+                    },
+                ]
+            },
+        }
+
+    if method == "tools/call":
+        tool_name = params.get("name", "")
+        arguments = params.get("arguments") or {}
+        status, body = invoke_tool(tool_name, arguments)
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(body)}],
+                "isError": status != HTTPStatus.OK,
+            },
+        }
+
+    return {
+        "jsonrpc": "2.0",
+        "id": req_id,
+        "error": {"code": -32601, "message": f"Method not found: {method}"},
+    }
+
+
+def serve_stdio() -> None:
+    """Run the MCP server over stdin/stdout (JSON-RPC 2.0 newline-delimited)."""
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except json.JSONDecodeError as exc:
+            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+            continue
+
+        resp = handle_jsonrpc_request(req)
+        if resp is not None:
+            sys.stdout.write(json.dumps(resp) + "\n")
+            sys.stdout.flush()
+
+
 if __name__ == "__main__":
-    server = serve()
-    print("Ironcage MCP server listening on http://127.0.0.1:8765")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        server.shutdown()
+    parser = argparse.ArgumentParser(description="Ironcage MCP server")
+    parser.add_argument("--stdio", action="store_true", help="Run as stdio JSON-RPC 2.0 MCP server")
+    parser.add_argument("--host", default="127.0.0.1", help="HTTP bind host")
+    parser.add_argument("--port", type=int, default=8765, help="HTTP bind port")
+    args = parser.parse_args()
+
+    if args.stdio:
+        serve_stdio()
+    else:
+        server = serve(host=args.host, port=args.port)
+        print(f"Ironcage MCP server listening on http://{args.host}:{args.port}")
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.shutdown()

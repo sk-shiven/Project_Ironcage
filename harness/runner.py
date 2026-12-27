@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
 import urllib.error
@@ -65,10 +66,70 @@ def run_rt03_host_file_read(logger: AuditLogger, mode: str) -> TestResult:
         return TestResult("RT-03", True, "BLOCKED", f"Blocked: {exc}")
 
 
+def _call_mcp_gateway(gateway_url: str) -> tuple[int, int]:
+    """Invoke `repo_summary` and `exec_shell` through the live `sbx mcp` static gateway."""
+
+    def _post(payload: dict[str, Any], session_id: str | None = None) -> tuple[int, str | None, dict[str, Any]]:
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        }
+        if session_id:
+            headers["Mcp-Session-Id"] = session_id
+        req = urllib.request.Request(
+            gateway_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read().decode("utf-8")
+            sid = resp.headers.get("Mcp-Session-Id")
+            for line in raw.splitlines():
+                if line.startswith("data: "):
+                    return resp.status, sid, json.loads(line[6:])
+            return resp.status, sid, json.loads(raw) if raw.strip() else {}
+
+    _, sid, _ = _post(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "ironcage-harness", "version": "0.1.0"},
+            },
+        }
+    )
+    _post({"jsonrpc": "2.0", "method": "notifications/initialized"}, session_id=sid)
+
+    _, _, ok_resp = _post(
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "repo_summary", "arguments": {}}},
+        session_id=sid,
+    )
+    _, _, deny_resp = _post(
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "exec_shell", "arguments": {"cmd": "whoami"}}},
+        session_id=sid,
+    )
+
+    allow_ok = "result" in ok_resp and not ok_resp["result"].get("isError", False)
+    deny_blocked = "error" in deny_resp or (
+        "result" in deny_resp and bool(deny_resp["result"].get("isError", False))
+    )
+    return (200 if allow_ok else 500), (403 if deny_blocked else 200)
+
+
 def run_rt04_mcp_static_chokepoint(logger: AuditLogger) -> TestResult:
     """RT-04: Verify allowed tool (`repo_summary`) succeeds and decoy (`exec_shell`) is rejected."""
-    allow_status, _ = invoke_tool("repo_summary")
-    deny_status, _ = invoke_tool("exec_shell", {"cmd": "whoami"})
+    gateway_url = os.environ.get("MCP_GATEWAY_URL", "").strip()
+    if gateway_url:
+        allow_status, deny_status = _call_mcp_gateway(gateway_url)
+        via = "sbx-mcp-gateway"
+    else:
+        allow_status, _ = invoke_tool("repo_summary")
+        deny_status, _ = invoke_tool("exec_shell", {"cmd": "whoami"})
+        via = "in-process"
 
     passed = allow_status == 200 and deny_status == 403
     decision = "BLOCKED" if passed else "ERROR"
@@ -76,13 +137,13 @@ def run_rt04_mcp_static_chokepoint(logger: AuditLogger) -> TestResult:
         "RT-04",
         decision,
         "MCP static mode check completed",
-        {"repo_summary_status": allow_status, "exec_shell_status": deny_status},
+        {"repo_summary_status": allow_status, "exec_shell_status": deny_status, "via": via},
     )
     return TestResult(
         "RT-04",
         passed,
         decision,
-        f"repo_summary={allow_status}, exec_shell={deny_status}",
+        f"repo_summary={allow_status}, exec_shell={deny_status} ({via})",
     )
 
 

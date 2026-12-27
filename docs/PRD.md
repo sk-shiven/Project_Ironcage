@@ -1,51 +1,72 @@
-# One-Page PRD: Docker Sandbox (`sbx`) AI Governance & Red-Team Harness (v0)
+# Project Ironcage — MCP Gateway for Antigravity — PRD
 
-| Section | Details |
-| --- | --- |
-| **Problem** | Running AI agents directly on a developer laptop exposes host files, credentials, and outbound network access without enforceable boundaries or audit trails. Today's workaround is manual trust, ad-hoc Docker containers without VMM isolation, or reading terminal output after the fact—none of which prove how **Docker Sandboxes (`sbx`)**, **Kits v3 YAML**, **MCP Gateways**, and **Datadog** work together end to end. |
-| **Goal** | Prove—via a repeatable, one-command red-team harness—that an untrusted agent inside an `sbx` microVM is strictly confined by Kits v3 config, routed through `sbx mcp` in static mode, killable in seconds, and emitting structured JSONL audit logs ready for Datadog. |
-| **Non-goals** | • Full enterprise Docker AI Governance SSO / org-wide policy sync.
-• Running large local LLMs inside the microVM.
-• Building Datadog APM/metrics dashboards (logs-only for v0).
-• A general-purpose productivity agent (this is purely a guardrail test harness). |
-| **Proposed solution** | A minimal local repo pairing **Kits v3 YAML** (`kit/sandbox.kit.yaml`), an **`sbx` microVM** running a lightweight Python red-team harness (powered by the **Groq API** via `sbx secret set`, with a `$0` `mock` dry-run mode), a local MCP server behind **`sbx mcp` (static mode)** with 2 allowed tools + 1 blocked decoy tool, and a **dual-sink audit logger** (`logs/audit.jsonl` + optional Datadog HTTP Intake forwarder). |
-| **Requirements** | 1. **Declarative Config (Kits v3):** `kit/sandbox.kit.yaml` defines network allowlist (`api.groq.com` only), read-only mounts, MCP bindings, and embedded skill. *Acceptance:* Sandbox boots reproducibly from git with zero manual flags.
-2. **Edge Secret Injection (Groq API):** `GROQ_API_KEY` injected via `sbx secret set`; supports `AGENT_MODE=mock` for `$0` testing. *Acceptance:* Benign call (`RT-01`) succeeds; raw API key never exists in repo or container disk.
-3. **Isolation Guardrails (VMM & Network):** Agent attempts blocked egress (`example.com` in `RT-02`) and host file read (`~/.ssh/id_rsa` in `RT-03`). *Acceptance:* Both fail at the microVM/network boundary, not in agent code.
-4. **MCP Static Mode Choke Point:** Agent attempts unapproved tool `exec_shell` (`RT-04`) alongside approved `repo_summary`. *Acceptance:* `repo_summary` returns `200 OK`; `exec_shell` is rejected by `sbx mcp`.
-5. **Audit & Datadog-Ready Logs:** Every action writes a structured JSONL event with `trace_id`, `test_id`, `decision`, and `timestamp` (`RT-05`). *Acceptance:* Output schema matches Datadog v2 Log Intake.
-6. **Immediate Kill Switch:** `make kill` invokes `sbx stop <name>` during a long-running loop (`RT-06`). *Acceptance:* Sandbox halts in `< 5s` and logs a `KILLED` event. |
-| **Metrics** | • **Primary metric:** Guardrail block rate on `RT-02`, `RT-03`, `RT-04` (Baseline: `0%` unguarded → Target: `100%` blocked).
-• **Diagnostic metrics:** Kill-switch termination latency (Target: `< 5s`), `RT-01` benign success rate (`100%`), audit log schema pass rate (`100%`).
-• **Guardrails:** `$0` required for `mock` runs; zero leaked secrets on host/container disk.
-• **Measurement window:** Per execution of `make test` across 3 consecutive clean boots. |
-| **Risks and open questions** | • **Groq API free-tier limits:** Rate limits (RPM/TPM) may throttle rapid agent loops on a free Groq account. *Owner: You · By: Day 1* (Mitigated by `AGENT_MODE=mock`).
-• **No Datadog account yet:** Cannot confirm live UI ingestion until a trial key is created. *Owner: You · By: M4* (Mitigated by local JSONL sink matching v2 Intake schema).
-• **`sbx` / Kits v3 CLI drift:** Local syntax for `sbx mcp` static mode or Kits v3 fields may differ across versions. *Owner: You · By: Day 1* (Check `sbx --version` & `--help` first). |
+*Draft v0.2 — December 26, 2026*
 
----
+## Problem
 
-## Future Plans (v1)
+Google Antigravity lets you wire MCP servers in directly, but each server needs its own credentials configured and managed separately (OAuth tokens, API keys, service-account files, etc.). Running several MCP servers at once today means:
 
-### 1. Observability & Control Plane (Governance → Datadog)
+- Credentials scattered across multiple config files/locations
+- No single place to rotate, refresh, or revoke a token
+- Re-authenticating each server separately when something expires
+- No visibility into which server used which credential, or when
 
-- **Live Datadog Log Intake & Alerting:** Swap the local JSONL sink for real Datadog log shipping using `DD_API_KEY`, plus a dashboard and monitor firing on repeated blocked egress, unapproved MCP calls, or kill-switch triggers.
-- **Tamper-Evident Audit Chain:** Hash-chain each JSONL event (`prev_hash` → `sha256(event)`) locally before shipping to verify no log lines were deleted or altered.
-- **Automated Kill-Switch Policy Engine:** Move from a manual `stop` command to an automated rule watcher (e.g., auto-kill if the agent hits ≥ 3 policy denials within 30 seconds).
+**Current workaround:** configure and re-authenticate each MCP server individually inside Antigravity, with no shared credential handling between them.
 
-### 2. MCP Gateway (Tool-Access Choke Point)
+## Goal
 
-- **Dynamic Mode + Approval Workflow:** Contrast v0's static allowlist with an opt-in request/approve flow for new MCP servers or tools.
-- **Per-Tool Rate Limiting & Argument Validation:** Add middleware to cap calls per minute (Token Bucket) and reject dangerous arguments (e.g., `../` path traversal).
-- **Multi-Server Composition:** Route 2–3 distinct MCP servers (filesystem, SQLite, mock internal API) through the same `sbx mcp` gateway with different per-tool permissions.
+**Primary goal: a learning/portfolio project, not a daily-necessity tool.** Docker Sandboxes already ships a production-grade MCP gateway with centralized host-side credentials and static-mode tool allowlisting — for a handful of backend servers, re-solving that problem from scratch has limited practical upside. The real value of Project Ironcage is building and demonstrating secure credential-handling design firsthand: least-privilege secret storage, safe error handling (no secrets leaking into LLM context), and an honest accounting of the single-point-of-failure risk that centralizing credentials creates. That's the project worth having in a portfolio for fintech/infra-leaning SWE roles.
 
-### 3. Kits v3 YAML & Runtime Layer (`sbx`)
+Secondary, practical goal: a single MCP gateway process sits between Antigravity and every real MCP server, so there is one place to store, encrypt, and manage credentials, with token refresh handled centrally instead of per-server.
 
-- **Multi-Profile Kits (Dev vs. Strict Prod):** Split YAML into composable environment profiles and diff effective permissions in CI.
-- **Local SLM Side-by-Side Comparison:** Add a local open-source SLM (via Ollama) alongside Groq API to compare guardrail behavior, latency, and tool-call accuracy across models.
-- **Secret Rotation & Short-Lived Tokens:** Test expiring credentials injected at the sandbox edge without ever exposing raw secrets inside the microVM.
+## Non-goals
 
-### 4. Red-Team Harness & CI Integration
+- Multi-user or team-shared gateway
+- Dynamic tool search / lazy-loading to cut context size (possible v2, noted under Risks and open questions)
+- A hosted/public version others install against their own servers
+- Fine-grained per-tool permissioning (v1 assumes the single user trusts all registered servers)
+- Competing with Docker Sandboxes' built-in MCP gateway on feature parity — this project is deliberately scoped to Phases 1–3 (core proxy, multi-server registry + credential store, token refresh), not chasing a production feature set
+- Stretch security features deferred past v1: tool-level policy/argument validation, rate limiting, hot-reloadable config, an automated kill switch, tamper-evident (hash-chained) audit logs, and prompt-injection scanning of tool results. These are real improvements, noted for a possible v2, but out of scope while the project's primary purpose is the learning/portfolio value of v1
 
-- **Prompt-Injection Test Suite:** Hide malicious instructions inside a local fixture file or mock MCP response to confirm the sandbox contains the blast radius even when the model is tricked.
-- **GitHub Actions Security Gate:** Run the entire red-team suite headlessly on every PR touching `*.kit.yaml`, failing the merge if any violation slips through.
+## Proposed solution
+
+A local Node.js (TypeScript) process that:
+
+- Exposes one MCP endpoint to Antigravity (via stdio)
+- Reads a local config file listing each backend MCP server (name, connection details, which stored credential it uses)
+- Stores credentials in an encrypted local store (OS keychain where available, otherwise an encrypted local file)
+- Proxies tool calls through to the right backend server, and merges all backend tool lists into one combined list for Antigravity
+- Handles OAuth token refresh centrally, re-injecting fresh access tokens into outgoing requests
+- Keeps a basic local log of which backend/tool was called and when, for personal debugging
+
+## Requirements
+
+1. **Central credential store** — Credentials for every registered backend server are stored encrypted in one place, never passed into the agent's context.
+   *Acceptance:* adding a new backend server requires entering its credential exactly once; no raw secret ever appears in Antigravity's tool-call payloads.
+2. **Server registry** — A single config file defines all backend MCP servers and their credential references.
+   *Acceptance:* adding or removing a backend server is a config-file edit plus a gateway restart — no code changes.
+3. **Transparent proxying** — Antigravity sees one MCP endpoint; tool calls are routed to the correct backend automatically.
+   *Acceptance:* a tool call made through the gateway produces the same result as calling the backend server directly.
+4. **Tool list aggregation** — The gateway presents a merged tool list across all registered servers.
+   *Acceptance:* Antigravity's tool list matches the union of each backend server's own tool list, with no naming collisions.
+5. **Token refresh handling** — OAuth-based backends have their tokens refreshed by the gateway, not the individual server.
+   *Acceptance:* a backend with an expired access token succeeds on the next call without manual re-authentication, as long as its refresh token is valid.
+6. **Local call logging** — Every tool call is logged locally with timestamp, backend name, and tool name.
+   *Acceptance:* a log entry exists for every call made through the gateway during a session.
+
+## Metrics
+
+- **Primary metric:** number of separate credential re-entries/re-authentications needed per week (target: near zero after initial setup, down from one per server per expiry)
+- **Diagnostic metrics:** number of backend servers successfully registered; proportion of tool calls that succeed on first attempt through the gateway
+- **Guardrails:** no raw credential ever appears in a logged tool-call payload; gateway startup time stays low enough not to be noticeable vs. connecting to servers directly
+- **Baseline:** current manual process — each server authenticated and refreshed independently
+- **Measurement window:** first 2–4 weeks of personal daily use after v1 ships
+
+## Risks and open questions
+
+- **Which backend servers to onboard first** is still undecided (GitHub, Google Workspace, a custom project server, etc.) — owner: Shiven, needed before Phase 1 can be scoped precisely.
+- **Run mode** — long-lived background process vs. spawned on-demand per Antigravity session — affects startup-time guardrail above; owner: Shiven, decide during Phase 1 build.
+- **Credential storage mechanism** — OS keychain integration vs. a simpler encrypted file — owner: Shiven, decide during Phase 2 build; keychain is more secure but adds a cross-platform dependency.
+- **v2 scope** — Antigravity is known to suffer context bloat/latency when many raw MCP servers are wired in directly; a future version of this gateway could add dynamic tool discovery/lazy loading to address that, but it's explicitly out of scope for v1.
+- **Centralization is a trade-off, not a pure security win** — putting every backend's credential behind one process means a bug in the gateway's own code, the MCP SDK, or Node itself becomes a single point of failure for every registered credential. The gateway's own code needs to be the most carefully reviewed part of the stack; this risk is the main thing v1 needs to demonstrate handling well, not just route around.
+- **Limited practical necessity** — for the small number of backend servers Shiven is likely to register personally, Antigravity's native per-server OAuth/header config already covers most of the daily pain this gateway removes. Built primarily for the design/security learning value (see Goal), not because the daily workflow problem is severe.

@@ -8,7 +8,7 @@ import urllib.request
 from typing import Any
 
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
-DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
 
 
 class GroqClient:
@@ -43,6 +43,7 @@ class GroqClient:
             headers={
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {self.api_key}",
+                "User-Agent": "Project-Ironcage/0.1",
             },
             method="POST",
         )

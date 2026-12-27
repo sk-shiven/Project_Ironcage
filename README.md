@@ -70,7 +70,7 @@ Running AI agents directly on a developer laptop exposes host files, credentials
 * **Observable & auditable** via a dual-sink JSONL logger (`logs/audit.jsonl` + optional Datadog v2 Log Intake forwarder)
 * **Killable in seconds** (`< 5s`) using `make kill` (`sbx stop <name>`)
 
-> **Status:** v0 scaffold & red-team harness — see [docs/PRD.md](docs/PRD.md) for the complete v0 PRD and v1 roadmap.
+> **Status:** v0 harness implemented and verified inside `sbx` microVM (`RT-01`–`RT-06`) — see [docs/PRD.md](docs/PRD.md) for the complete v0 PRD and v1 roadmap.
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -108,13 +108,13 @@ The following outlines the prerequisites and planned setup for running the Proje
    git clone https://github.com/sk-shiven/Project_Ironcage.git
    cd Project_Ironcage
    ```
-2. Review the project specification
+2. *(Optional, for live `RT-01`)* Add `GROQ_API_KEY=<your-key>` to `.env` or inject via `sbx secret set groq`:
    ```sh
-   cat docs/PRD.md
+   sbx secret set groq
    ```
-3. *(For live Groq runs)* Inject your API key at the sandbox edge via `sbx secret set` (never store raw keys in the repo)
+3. Register the static MCP server and create the `sbx` microVM:
    ```sh
-   sbx secret set GROQ_API_KEY
+   make sbx-create
    ```
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -126,14 +126,26 @@ The following outlines the prerequisites and planned setup for running the Proje
 
 The v0 harness is designed around a one-command red-team suite (`make test`) and an immediate kill switch (`make kill`), targeting a **100% guardrail block rate** on policy violations and **`< 5s`** termination latency.
 
-### Planned Commands
+### Commands
 
 ```sh
-# Run the full red-team suite in $0 mock mode
-AGENT_MODE=mock make test
+# Run the full red-team suite inside the sbx microVM (uses .env GROQ_API_KEY if present, else mock)
+make test
 
-# Trigger immediate kill-switch termination during a running loop
+# Run the red-team suite locally in $0 mock mode
+make mock
+
+# Run Python unit tests
+make unit
+
+# Trigger immediate kill-switch termination (< 5s)
 make kill
+
+# Verify 3 consecutive clean boots inside sbx
+make sbx-verify-3boots
+
+# Inspect sbx proxy allow/deny logs
+sbx policy log
 ```
 
 ### Red-Team Test Matrix (v0)
